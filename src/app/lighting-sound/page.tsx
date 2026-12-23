@@ -12,6 +12,11 @@ import AnimatedSection from "@/components/AnimatedSection";
 import SectionHeading from "@/components/SectionHeading";
 import ServiceInformationSection from "@/components/ServiceInformationSection";
 import { SITE } from "@/lib/constants";
+import {
+  formatPriceFrom,
+  LIGHTING_SOUND_BASE_PRICE,
+  LIGHTING_SOUND_COMBO_PRICE,
+} from "@/lib/pricing";
 import { lightingSoundServiceInfo } from "@/lib/service-info/lighting-sound-service-info";
 import {
   createPageMetadata,
@@ -158,7 +163,7 @@ const PRICING_SERVICE_TIME_LINES = [
 const PRICING_PLANS = [
   {
     title: "活動音響技術服務",
-    price: "NT$5,000 起",
+    price: formatPriceFrom(LIGHTING_SOUND_BASE_PRICE),
     features: [
       "活動音響系統",
       "麥克風與音訊設備",
@@ -170,7 +175,7 @@ const PRICING_PLANS = [
   },
   {
     title: "燈光技術服務",
-    price: "NT$5,000 起",
+    price: formatPriceFrom(LIGHTING_SOUND_BASE_PRICE),
     features: [
       "舞台燈光系統",
       "LED 舞台燈具",
@@ -182,7 +187,7 @@ const PRICING_PLANS = [
   },
   {
     title: "燈光＋音響整合",
-    price: "NT$10,000 起",
+    price: formatPriceFrom(LIGHTING_SOUND_COMBO_PRICE),
     features: [
       "活動燈光配置",
       "活動音響配置",

@@ -6,17 +6,41 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
+  type ChangeEvent,
 } from "react";
 import { Send, Mail, MessageCircle, ChevronDown, Loader2 } from "lucide-react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { SITE } from "@/lib/constants";
 import {
-  BUDGET_OPTIONS,
-  BUDGET_FIELD_HINT,
   EVENT_TYPE_OPTIONS,
+  MAGIC_PERFORMANCE_SERVICE,
   SERVICE_NEED_OPTIONS,
+  TIME_SLOT_OPTIONS,
 } from "@/lib/inquiry";
+import {
+  ADDON_SERVICES,
+  BASE_PRICE_EXCLUDES_TRAVEL,
+  formatPriceFrom,
+  getMagicPlanPriceLabel,
+  LIGHTING_SOUND_TIME_NOTE,
+  LIGHTING_SOUND_USAGE_TIERS,
+  lightingSoundTierPriceLabel,
+  MAGIC_PERFORMANCE_MIN_PRICE,
+  MAGIC_PLANS,
+  QUOTE_ONLY_LABEL,
+} from "@/lib/pricing";
+import {
+  calculateInquiryQuote,
+  ESTIMATE_DISCLAIMER,
+  formatEstimatedTotal,
+  formatServiceSubtotal,
+} from "@/lib/quote";
+import {
+  TRAVEL_FEE_CITY_OPTIONS,
+  TRAVEL_FEE_NOTE,
+} from "@/lib/travel-fees";
 import Toast, { ToastType } from "./Toast";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
@@ -59,6 +83,8 @@ function SelectField({
   options,
   disabled,
   hint,
+  value,
+  onChange,
 }: {
   id: string;
   name: string;
@@ -68,7 +94,11 @@ function SelectField({
   options: readonly { value: string; label: string }[];
   disabled?: boolean;
   hint?: string;
+  value?: string;
+  onChange?: (value: string) => void;
 }) {
+  const controlled = value !== undefined;
+
   return (
     <Field label={label} htmlFor={id} required={required}>
       {hint ? (
@@ -83,7 +113,13 @@ function SelectField({
           required={required}
           disabled={disabled}
           className={selectClass}
-          defaultValue=""
+          {...(controlled
+            ? {
+                value,
+                onChange: (event: ChangeEvent<HTMLSelectElement>) =>
+                  onChange?.(event.target.value),
+              }
+            : { defaultValue: "" })}
         >
           <option value="" disabled className="bg-surface text-white/50">
             {placeholder}
@@ -91,6 +127,54 @@ function SelectField({
           {options.map((opt) => (
             <option key={opt.value} value={opt.value} className="bg-surface text-white">
               {opt.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gold/50 pointer-events-none" />
+      </div>
+    </Field>
+  );
+}
+
+function TimeSelectField({
+  id,
+  label,
+  required,
+  value,
+  onChange,
+  disabled,
+  placeholder,
+}: {
+  id: string;
+  label: string;
+  required?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  placeholder: string;
+}) {
+  return (
+    <Field label={label} htmlFor={id} required={required}>
+      <div className={selectWrapperClass}>
+        <select
+          id={id}
+          required={required}
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className={selectClass}
+          aria-label={`${label}（24 小時制）`}
+        >
+          <option
+            value=""
+            disabled={required}
+            className="bg-surface text-white/50"
+          >
+            {placeholder}
+          </option>
+          {TIME_SLOT_OPTIONS.map((option) => (
+            <option key={option} value={option} className="bg-surface text-white">
+              {option}
             </option>
           ))}
         </select>
@@ -159,7 +243,18 @@ function ServiceNeedsField({
                     <span className="text-[10px] font-bold leading-none">✓</span>
                   ) : null}
                 </span>
-                {option.label}
+                <span className="flex-1">
+                  {option.label}
+                  <span className="block text-xs text-gold/70 mt-1">
+                    {option.value === "magic-performance"
+                      ? formatPriceFrom(MAGIC_PERFORMANCE_MIN_PRICE)
+                      : option.value === "lighting"
+                        ? formatPriceFrom(ADDON_SERVICES.lighting.priceFrom)
+                        : option.value === "sound"
+                          ? formatPriceFrom(ADDON_SERVICES.sound.priceFrom)
+                          : QUOTE_ONLY_LABEL}
+                  </span>
+                </span>
               </span>
             </button>
           );
@@ -169,9 +264,211 @@ function ServiceNeedsField({
   );
 }
 
+function MagicPlanField({
+  selected,
+  onChange,
+  disabled,
+}: {
+  selected: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Field label="魔術演出方案" htmlFor="magic-plan-classic-show" required>
+      <p className="text-white/35 text-xs leading-relaxed mb-3 -mt-1">
+        請選擇一項演出方案。{BASE_PRICE_EXCLUDES_TRAVEL}
+      </p>
+      <div className="grid grid-cols-1 gap-3">
+        {MAGIC_PLANS.map((plan) => {
+          const isSelected = selected === plan.id;
+          return (
+            <button
+              key={plan.id}
+              type="button"
+              id={plan.id === "classic-show" ? "magic-plan-classic-show" : undefined}
+              aria-pressed={isSelected}
+              disabled={disabled}
+              onClick={() => onChange(plan.id)}
+              className={`w-full px-4 py-3.5 rounded-xl border text-left text-sm transition-all duration-300 disabled:opacity-50 ${
+                isSelected
+                  ? "border-gold/50 bg-gold/10 text-white"
+                  : "border-gold/10 bg-black/50 text-white/60 hover:border-gold/25 hover:text-white/80"
+              }`}
+            >
+              <span className="flex items-start gap-3">
+                <span
+                  className={`mt-0.5 w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
+                    isSelected
+                      ? "border-gold bg-gold text-black"
+                      : "border-gold/30 bg-transparent"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {isSelected ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  ) : null}
+                </span>
+                <span>
+                  <span className="block text-white/90">
+                    {plan.title}
+                    {plan.duration ? `｜${plan.duration}` : ""}
+                  </span>
+                  <span className="block text-gold/80 mt-1">
+                    {getMagicPlanPriceLabel(plan)}
+                  </span>
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Field>
+  );
+}
+
+function LightingSoundDurationField({
+  selected,
+  selectedCount,
+  onChange,
+  disabled,
+}: {
+  selected: string;
+  selectedCount: number;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Field
+      label="燈光／音響活動使用時間"
+      htmlFor="lighting-sound-duration-up-to-2"
+      required
+    >
+      <p className="text-white/35 text-xs leading-relaxed mb-3 -mt-1">
+        {LIGHTING_SOUND_TIME_NOTE}
+      </p>
+      <div className="grid grid-cols-1 gap-3">
+        {LIGHTING_SOUND_USAGE_TIERS.map((tier) => {
+          const isSelected = selected === tier.id;
+          return (
+            <button
+              key={tier.id}
+              type="button"
+              id={
+                tier.id === "up-to-2"
+                  ? "lighting-sound-duration-up-to-2"
+                  : undefined
+              }
+              aria-pressed={isSelected}
+              disabled={disabled}
+              onClick={() => onChange(tier.id)}
+              className={`w-full px-4 py-3.5 rounded-xl border text-left text-sm transition-all duration-300 disabled:opacity-50 ${
+                isSelected
+                  ? "border-gold/50 bg-gold/10 text-white"
+                  : "border-gold/10 bg-black/50 text-white/60 hover:border-gold/25 hover:text-white/80"
+              }`}
+            >
+              <span className="flex items-center justify-between gap-4">
+                <span className="flex items-center gap-3">
+                  <span
+                    className={`w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
+                      isSelected
+                        ? "border-gold bg-gold text-black"
+                        : "border-gold/30 bg-transparent"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {isSelected ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                    ) : null}
+                  </span>
+                  <span className="text-white/90">{tier.label}</span>
+                </span>
+                <span className="text-gold/80 shrink-0">
+                  {lightingSoundTierPriceLabel(tier, selectedCount)}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Field>
+  );
+}
+
+function EstimatePanel({
+  quote,
+}: {
+  quote: ReturnType<typeof calculateInquiryQuote>;
+}) {
+  return (
+    <div className="p-5 sm:p-6 rounded-xl border border-gold/15 bg-black/40 space-y-4">
+      <p className="font-display text-base text-white/90">即時預估費用</p>
+      {quote.lineItems.length === 0 ? (
+        <p className="text-white/40 text-sm leading-relaxed">
+          選擇服務方案與活動縣市後，將顯示初步費用估算。
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {quote.lineItems.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-start justify-between gap-4 text-sm"
+            >
+              <span className="text-white/60">{item.label}</span>
+              <span className="text-gold/85 text-right shrink-0">
+                {item.display}
+                {item.quoteOnly ? (
+                  <span className="block text-white/40 text-xs mt-0.5">
+                    尚未計入
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          ))}
+          <div className="h-px bg-gold/10" />
+          <div className="flex items-start justify-between gap-4 text-sm">
+            <span className="text-white/60">服務費用小計</span>
+            <span className="text-gold/85">{formatServiceSubtotal(quote)}</span>
+          </div>
+          <div className="flex items-start justify-between gap-4 text-sm">
+            <span className="text-white/60">基本車馬費</span>
+            <span className="text-gold/85 text-right">
+              {quote.travelLabel}
+              {quote.travelQuoteOnly ? (
+                <span className="block text-white/40 text-xs mt-0.5">
+                  尚未計入
+                </span>
+              ) : null}
+            </span>
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <span className="text-white/80 text-sm">預估總金額</span>
+            <span className="font-display text-lg text-gold text-right">
+              {formatEstimatedTotal(quote)}
+            </span>
+          </div>
+        </div>
+      )}
+      {quote.uncountedItems.length > 0 ? (
+        <p className="text-white/45 text-xs leading-relaxed">
+          尚未計入：{quote.uncountedItems.join("、")}
+        </p>
+      ) : null}
+      <p className="text-white/35 text-xs leading-relaxed">{TRAVEL_FEE_NOTE}</p>
+      <p className="text-white/35 text-xs leading-relaxed">{ESTIMATE_DISCLAIMER}</p>
+    </div>
+  );
+}
+
 export default function ContactForm() {
   const [loading, setLoading] = useState(false);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
+  const [magicPlan, setMagicPlan] = useState("");
+  const [lightingSoundDuration, setLightingSoundDuration] = useState("");
+  const [eventCity, setEventCity] = useState("");
+  const [eventStartTime, setEventStartTime] = useState("");
+  const [eventEndTime, setEventEndTime] = useState("");
+  const [magicPerformanceTime, setMagicPerformanceTime] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(
     null,
@@ -186,6 +483,39 @@ export default function ContactForm() {
 
   const closeToast = useCallback(() => setToast(null), []);
 
+  const includesMagic = selectedServices.includes(MAGIC_PERFORMANCE_SERVICE);
+  const includesLighting = selectedServices.includes("lighting");
+  const includesSound = selectedServices.includes("sound");
+  const includesEquipment = includesLighting || includesSound;
+  const equipmentCount = Number(includesLighting) + Number(includesSound);
+  const quote = useMemo(
+    () =>
+      calculateInquiryQuote({
+        services: selectedServices,
+        magicPlanId: magicPlan,
+        lightingSoundDurationId: lightingSoundDuration,
+        city: eventCity,
+      }),
+    [selectedServices, magicPlan, lightingSoundDuration, eventCity],
+  );
+
+  const resetTimeFields = () => {
+    setEventStartTime("");
+    setEventEndTime("");
+    setMagicPerformanceTime("");
+  };
+
+  const handleServicesChange = (values: string[]) => {
+    setSelectedServices(values);
+    if (!values.includes(MAGIC_PERFORMANCE_SERVICE)) {
+      setMagicPerformanceTime("");
+      setMagicPlan("");
+    }
+    if (!values.includes("lighting") && !values.includes("sound")) {
+      setLightingSoundDuration("");
+    }
+  };
+
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setToast(null);
@@ -194,6 +524,32 @@ export default function ContactForm() {
       setToast({
         type: "error",
         message: "請至少選擇一項需要的服務。",
+      });
+      return;
+    }
+
+    if (includesMagic && !magicPlan) {
+      setToast({
+        type: "error",
+        message: "請選擇魔術演出方案。",
+      });
+      return;
+    }
+
+    if (includesEquipment && !lightingSoundDuration) {
+      setToast({
+        type: "error",
+        message: "請選擇燈光／音響活動使用時間。",
+      });
+      return;
+    }
+
+    const resolvedMagicTime = includesMagic ? magicPerformanceTime : "";
+
+    if (!eventStartTime) {
+      setToast({
+        type: "error",
+        message: "請選擇活動開始時間。",
       });
       return;
     }
@@ -216,10 +572,16 @@ export default function ContactForm() {
       phone: formData.get("phone"),
       email: formData.get("email"),
       date: formData.get("eventDate"),
+      eventCity,
       location: formData.get("eventLocation"),
+      eventStartTime,
+      eventEndTime,
+      magicPerformanceTime: resolvedMagicTime,
+      expectedGuests: formData.get("expectedGuests") ?? "",
       eventType: formData.get("eventType"),
       services: selectedServices,
-      budget: formData.get("budget"),
+      magicPlan,
+      lightingSoundDuration: includesEquipment ? lightingSoundDuration : "",
       message: formData.get("notes") ?? "",
       website: formData.get("website") ?? "",
       _formLoadedAt: formLoadedAtRef.current,
@@ -246,6 +608,10 @@ export default function ContactForm() {
       if (response.ok && result.success === true) {
         form.reset();
         setSelectedServices([]);
+        setMagicPlan("");
+        setLightingSoundDuration("");
+        setEventCity("");
+        resetTimeFields();
         setTurnstileToken("");
         turnstileRef.current?.reset();
         formLoadedAtRef.current = Date.now();
@@ -391,20 +757,53 @@ export default function ContactForm() {
               />
             </Field>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <Field label="活動日期" htmlFor="eventDate" required>
-                <input
-                  type="date"
-                  id="eventDate"
-                  name="eventDate"
-                  required
-                  disabled={loading}
-                  min={new Date().toISOString().split("T")[0]}
-                  className={`${inputClass} [color-scheme:dark]`}
-                />
-              </Field>
+            <Field label="活動日期" htmlFor="eventDate" required>
+              <input
+                type="date"
+                id="eventDate"
+                name="eventDate"
+                required
+                disabled={loading}
+                min={new Date().toISOString().split("T")[0]}
+                className={`${inputClass} [color-scheme:dark]`}
+              />
+            </Field>
 
-              <Field label="活動地點" htmlFor="eventLocation" required>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <TimeSelectField
+                id="eventStartTime"
+                label="活動開始時間"
+                required
+                value={eventStartTime}
+                onChange={setEventStartTime}
+                disabled={loading}
+                placeholder="請選擇開始時間"
+              />
+
+              <TimeSelectField
+                id="eventEndTime"
+                label="活動結束時間"
+                value={eventEndTime}
+                onChange={setEventEndTime}
+                disabled={loading}
+                placeholder="請選擇結束時間"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <SelectField
+                id="eventCity"
+                name="eventCity"
+                label="活動縣市"
+                required
+                disabled={loading}
+                placeholder="請選擇活動縣市"
+                options={TRAVEL_FEE_CITY_OPTIONS}
+                value={eventCity}
+                onChange={setEventCity}
+              />
+
+              <Field label="詳細活動地點" htmlFor="eventLocation" required>
                 <input
                   type="text"
                   id="eventLocation"
@@ -412,7 +811,7 @@ export default function ContactForm() {
                   required
                   disabled={loading}
                   className={inputClass}
-                  placeholder="例：台北市信義區"
+                  placeholder="例：信義區某飯店"
                 />
               </Field>
             </div>
@@ -428,32 +827,62 @@ export default function ContactForm() {
                 options={EVENT_TYPE_OPTIONS}
               />
 
-              <SelectField
-                id="budget"
-                name="budget"
-                label="預算範圍"
-                required
-                disabled={loading}
-                placeholder="請選擇預算範圍"
-                hint={BUDGET_FIELD_HINT}
-                options={BUDGET_OPTIONS}
-              />
+              <Field label="預計活動人數" htmlFor="expectedGuests">
+                <input
+                  type="number"
+                  id="expectedGuests"
+                  name="expectedGuests"
+                  min={1}
+                  disabled={loading}
+                  className={inputClass}
+                  placeholder="例：200"
+                />
+              </Field>
             </div>
 
             <ServiceNeedsField
               selected={selectedServices}
-              onChange={setSelectedServices}
+              onChange={handleServicesChange}
               disabled={loading}
             />
 
-            <Field label="備註" htmlFor="notes">
+            {includesMagic ? (
+              <>
+                <MagicPlanField
+                  selected={magicPlan}
+                  onChange={setMagicPlan}
+                  disabled={loading}
+                />
+                <TimeSelectField
+                  id="magicPerformanceTime"
+                  label="預計魔術演出時間"
+                  value={magicPerformanceTime}
+                  onChange={setMagicPerformanceTime}
+                  disabled={loading}
+                  placeholder="請選擇演出時間"
+                />
+              </>
+            ) : null}
+
+            {includesEquipment ? (
+              <LightingSoundDurationField
+                selected={lightingSoundDuration}
+                selectedCount={equipmentCount}
+                onChange={setLightingSoundDuration}
+                disabled={loading}
+              />
+            ) : null}
+
+            <EstimatePanel quote={quote} />
+
+            <Field label="備註（選填）" htmlFor="notes">
               <textarea
                 id="notes"
                 name="notes"
                 rows={4}
                 disabled={loading}
                 className={`${inputClass} resize-none`}
-                placeholder="請描述預估人數、活動流程、場地資訊或其他特殊需求……"
+                placeholder="如有特殊演出需求、預算考量、場地設備或其他需求，歡迎在此補充說明。"
               />
             </Field>
 

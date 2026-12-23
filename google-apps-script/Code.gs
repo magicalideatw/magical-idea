@@ -11,11 +11,38 @@
  *    - 執行身分：我
  *    - 具有存取權的使用者：任何人
  * 7. 複製部署 URL 到 .env.local 的 GOOGLE_SCRIPT_URL
+ *
+ * 既有試算表會保留「預算範圍」等舊欄位；新欄位會接在右側，不會刪除歷史資料。
  */
 
 var RECIPIENT_EMAIL = "your@gmail.com";
 var SECRET = "change-this-secret-key";
 var SHEET_NAME = "詢價表單";
+
+var SHEET_HEADERS = [
+  "提交時間",
+  "姓名",
+  "電話",
+  "Email",
+  "活動日期",
+  "活動地點",
+  "活動類型",
+  "服務需求",
+  "預算範圍",
+  "備註",
+  "活動開始時間",
+  "活動結束時間",
+  "活動縣市",
+  "詳細活動地點",
+  "預計活動人數",
+  "魔術方案",
+  "預計魔術演出時間",
+  "燈光／音響活動使用時間",
+  "服務方案",
+  "服務費用小計",
+  "車馬費",
+  "預估總金額",
+];
 
 function setupSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -25,22 +52,70 @@ function setupSheet() {
     sheet = ss.insertSheet(SHEET_NAME);
   }
 
+  ensureSheetHeaders(sheet);
+}
+
+function ensureSheetHeaders(sheet) {
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow([
-      "提交時間",
-      "姓名",
-      "電話",
-      "Email",
-      "活動日期",
-      "活動地點",
-      "活動類型",
-      "服務需求",
-      "預算範圍",
-      "備註",
-    ]);
-    sheet.getRange(1, 1, 1, 10).setFontWeight("bold");
+    sheet.appendRow(SHEET_HEADERS);
+    sheet.getRange(1, 1, 1, SHEET_HEADERS.length).setFontWeight("bold");
     sheet.setFrozenRows(1);
+    return;
   }
+
+  var lastColumn = Math.max(sheet.getLastColumn(), 1);
+  var existing = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+
+  for (var i = 0; i < SHEET_HEADERS.length; i++) {
+    if (!existing[i]) {
+      sheet.getRange(1, i + 1).setValue(SHEET_HEADERS[i]).setFontWeight("bold");
+    }
+  }
+
+  sheet.setFrozenRows(1);
+}
+
+function quoteLineSummary(data) {
+  if (data.quote && data.quote.lineItems) {
+    return data.quote.lineItems
+      .map(function (item) {
+        return item.label + " " + item.display;
+      })
+      .join("；");
+  }
+
+  return data.servicesLabel || "";
+}
+
+function quoteSubtotal(data) {
+  if (data.quote && typeof data.quote.serviceSubtotal === "number") {
+    return "NT$" + data.quote.serviceSubtotal;
+  }
+
+  return "";
+}
+
+function quoteTravel(data) {
+  return (data.quote && data.quote.travelLabel) || "";
+}
+
+function quoteTotal(data) {
+  if (data.quote && data.quote.estimatedTotal != null) {
+    return "NT$" + data.quote.estimatedTotal;
+  }
+
+  if (data.quote && data.quote.travelQuoteOnly) {
+    return "另行報價";
+  }
+
+  return "";
+}
+
+function locationSummary(data) {
+  var parts = [];
+  if (data.eventCityLabel) parts.push(data.eventCityLabel);
+  if (data.eventLocation) parts.push(data.eventLocation);
+  return parts.join(" ") || data.eventLocation || "";
 }
 
 function doPost(e) {
@@ -57,6 +132,8 @@ function doPost(e) {
       sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
     }
 
+    ensureSheetHeaders(sheet);
+
     var timestamp = Utilities.formatDate(
       new Date(),
       "Asia/Taipei",
@@ -69,11 +146,23 @@ function doPost(e) {
       data.phone || "",
       data.email || "",
       data.eventDate || "",
-      data.eventLocation || "",
+      locationSummary(data),
       data.eventTypeLabel || data.eventType || "",
       data.servicesLabel || (data.services || []).join("、") || "",
-      data.budgetLabel || data.budget || "",
+      "",
       data.notes || "",
+      data.eventStartTimeLabel || data.eventStartTime || "",
+      data.eventEndTimeLabel || data.eventEndTime || "",
+      data.eventCityLabel || data.eventCity || "",
+      data.eventLocation || "",
+      data.expectedGuests || "",
+      data.magicPlanLabel || "",
+      data.magicPerformanceTimeLabel || data.magicPerformanceTime || "",
+      data.lightingSoundDurationLabel || "",
+      quoteLineSummary(data),
+      quoteSubtotal(data),
+      quoteTravel(data),
+      quoteTotal(data),
     ]);
 
     var subject =
@@ -94,17 +183,47 @@ function doPost(e) {
       "活動日期： " +
       (data.eventDate || "") +
       "\n" +
-      "活動地點： " +
+      "活動開始時間： " +
+      (data.eventStartTimeLabel || data.eventStartTime || "") +
+      "\n" +
+      "活動結束時間： " +
+      (data.eventEndTimeLabel || data.eventEndTime || "（未填）") +
+      "\n" +
+      "活動縣市： " +
+      (data.eventCityLabel || data.eventCity || "") +
+      "\n" +
+      "詳細活動地點： " +
       (data.eventLocation || "") +
       "\n" +
       "活動類型： " +
       (data.eventTypeLabel || data.eventType || "") +
       "\n" +
+      "預計活動人數： " +
+      (data.expectedGuests || "（未填）") +
+      "\n" +
+      "魔術方案： " +
+      (data.magicPlanLabel || "（未填）") +
+      "\n" +
+      "預計魔術演出時間： " +
+      (data.magicPerformanceTimeLabel || data.magicPerformanceTime || "（未填）") +
+      "\n" +
       "服務需求： " +
       (data.servicesLabel || (data.services || []).join("、") || "") +
       "\n" +
-      "預算範圍： " +
-      (data.budgetLabel || data.budget || "") +
+      "燈光／音響活動使用時間： " +
+      (data.lightingSoundDurationLabel || "（未填）") +
+      "\n" +
+      "服務方案： " +
+      (quoteLineSummary(data) || "") +
+      "\n" +
+      "服務費用小計： " +
+      quoteSubtotal(data) +
+      "\n" +
+      "車馬費： " +
+      quoteTravel(data) +
+      "\n" +
+      "預估總金額： " +
+      quoteTotal(data) +
       "\n" +
       "備註： " +
       (data.notes || "（無）") +

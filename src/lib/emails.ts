@@ -1,4 +1,38 @@
-import type { InquiryPayload } from "./inquiry";
+import {
+  MAGIC_PERFORMANCE_SERVICE,
+  type InquiryPayload,
+} from "./inquiry";
+import {
+  ESTIMATE_DISCLAIMER,
+  formatEstimatedTotal,
+  formatServiceSubtotal,
+} from "./quote";
+
+function quoteSummary(data: InquiryPayload): string {
+  const lines = data.quote.lineItems.map(
+    (item) =>
+      `${item.label}：${item.display}${item.quoteOnly ? "（尚未計入）" : ""}`,
+  );
+
+  return [
+    ...lines,
+    `服務費用小計：${formatServiceSubtotal(data.quote)}`,
+    `基本車馬費：${data.quote.travelLabel}${data.quote.travelQuoteOnly ? "（尚未計入）" : ""}`,
+    `預估總金額：${formatEstimatedTotal(data.quote)}`,
+    ...(data.quote.uncountedItems.length > 0
+      ? [`尚未計入：${data.quote.uncountedItems.join("、")}`]
+      : []),
+    ESTIMATE_DISCLAIMER,
+  ].join("\n");
+}
+
+function rowMultiline(label: string, value: string) {
+  return `
+    <tr>
+      <td style="padding:14px 16px;border-bottom:1px solid rgba(201,169,98,0.15);color:#c9a962;font-size:13px;letter-spacing:0.08em;width:160px;vertical-align:top;">${escapeHtml(label)}</td>
+      <td style="padding:14px 16px;border-bottom:1px solid rgba(201,169,98,0.15);color:#f5f5f7;font-size:15px;line-height:1.6;">${escapeHtml(value || "—").replace(/\n/g, "<br>")}</td>
+    </tr>`;
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -11,7 +45,7 @@ function escapeHtml(text: string): string {
 function row(label: string, value: string) {
   return `
     <tr>
-      <td style="padding:14px 16px;border-bottom:1px solid rgba(201,169,98,0.15);color:#c9a962;font-size:13px;letter-spacing:0.08em;width:120px;vertical-align:top;">${escapeHtml(label)}</td>
+      <td style="padding:14px 16px;border-bottom:1px solid rgba(201,169,98,0.15);color:#c9a962;font-size:13px;letter-spacing:0.08em;width:160px;vertical-align:top;">${escapeHtml(label)}</td>
       <td style="padding:14px 16px;border-bottom:1px solid rgba(201,169,98,0.15);color:#f5f5f7;font-size:15px;line-height:1.6;">${escapeHtml(value || "—")}</td>
     </tr>`;
 }
@@ -34,17 +68,43 @@ export function buildAdminInquiryEmail(data: InquiryPayload): {
     "活動日期：",
     data.eventDate,
     "",
-    "活動地點：",
+    "活動開始時間：",
+    data.eventStartTimeLabel,
+    "",
+    "活動結束時間：",
+    data.eventEndTimeLabel || "（未填）",
+    "",
+    "活動縣市：",
+    data.eventCityLabel,
+    "",
+    "詳細活動地點：",
     data.eventLocation,
     "",
     "活動類型：",
     data.eventTypeLabel,
     "",
+    "預計活動人數：",
+    data.expectedGuests || "（未填）",
+    "",
+    ...(data.services.includes(MAGIC_PERFORMANCE_SERVICE)
+      ? [
+          "魔術方案：",
+          data.magicPlanLabel || "（未填）",
+          "",
+          "預計魔術演出時間：",
+          data.magicPerformanceTimeLabel || "（未填）",
+          "",
+        ]
+      : []),
     "服務需求：",
     data.servicesLabel,
     "",
-    "預算範圍：",
-    data.budgetLabel,
+    ...(data.lightingSoundDurationLabel
+      ? ["燈光／音響活動使用時間：", data.lightingSoundDurationLabel, ""]
+      : []),
+    "",
+    "費用預估：",
+    quoteSummary(data),
     "",
     "備註：",
     data.notes || "（無）",
@@ -72,10 +132,27 @@ export function buildAdminInquiryEmail(data: InquiryPayload): {
                 ${row("電話", data.phone)}
                 ${row("Email", data.email)}
                 ${row("活動日期", data.eventDate)}
-                ${row("活動地點", data.eventLocation)}
+                ${row("活動開始時間", data.eventStartTimeLabel)}
+                ${row("活動結束時間", data.eventEndTimeLabel || "（未填）")}
+                ${row("活動縣市", data.eventCityLabel)}
+                ${row("詳細活動地點", data.eventLocation)}
                 ${row("活動類型", data.eventTypeLabel)}
+                ${row("預計活動人數", data.expectedGuests || "（未填）")}
+                ${
+                  data.services.includes(MAGIC_PERFORMANCE_SERVICE)
+                    ? `${row("魔術方案", data.magicPlanLabel || "（未填）")}${row(
+                        "預計魔術演出時間",
+                        data.magicPerformanceTimeLabel || "（未填）",
+                      )}`
+                    : ""
+                }
                 ${row("服務需求", data.servicesLabel)}
-                ${row("預算範圍", data.budgetLabel)}
+                ${
+                  data.lightingSoundDurationLabel
+                    ? row("燈光／音響使用時間", data.lightingSoundDurationLabel)
+                    : ""
+                }
+                ${rowMultiline("費用預估", quoteSummary(data))}
                 ${row("備註", data.notes || "（無）")}
               </table>
             </td>

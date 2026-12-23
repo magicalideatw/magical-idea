@@ -12,12 +12,13 @@ import SectionHeading from "@/components/SectionHeading";
 import ServiceInformationSection from "@/components/ServiceInformationSection";
 import { pricingServiceInfo } from "@/lib/service-info/pricing-service-info";
 import { brandHeading, createPageMetadata, buildSeoPageJsonLd } from "@/lib/seo";
+import { FAQ_STAGE_MAGIC_PRICE, SITE } from "@/lib/constants";
 import {
   FAQ_MINIMUM_PRICE,
-  FAQ_STAGE_MAGIC_PRICE,
-  STAGE_MAGIC_TIERS,
-  SITE,
-} from "@/lib/constants";
+  FAQ_PRICE_CALCULATION,
+  formatPriceFrom,
+  MAGIC_PLANS,
+} from "@/lib/pricing";
 
 const PATH = "/pricing";
 
@@ -49,7 +50,7 @@ const faqItems = [
   {
     question: "魔術表演費用是如何計算的？",
     answer:
-      "主要依演出形式、活動日期、地點、演出時間、活動規模及製作需求評估。近距離魔術 NT$10,000 起；舞台魔術約 15 分鐘 NT$15,000 起，約 20–30 分鐘 NT$20,000 起。",
+      FAQ_PRICE_CALCULATION,
   },
   {
     question: "舞台魔術與近距離魔術的費用為什麼不同？",
@@ -131,16 +132,18 @@ export default function PricingPage() {
                 舞台魔術
               </h3>
               <div className="space-y-4 mb-4">
-                {STAGE_MAGIC_TIERS.map((tier) => (
-                  <div key={tier.title}>
-                    <p className="text-white/70 text-sm mb-1 leading-snug">
-                      {tier.title}
-                    </p>
-                    <p className="text-gold/70 text-sm whitespace-nowrap">
-                      {tier.price}
-                    </p>
-                  </div>
-                ))}
+                {MAGIC_PLANS.filter((plan) => plan.id.startsWith("stage-")).map(
+                  (tier) => (
+                    <div key={tier.id}>
+                      <p className="text-white/70 text-sm mb-1 leading-snug">
+                        {tier.pricingTitle}
+                      </p>
+                      <p className="text-gold/70 text-sm whitespace-nowrap">
+                        {formatPriceFrom(tier.priceFrom ?? 0)}
+                      </p>
+                    </div>
+                  ),
+                )}
               </div>
               <p className="text-white/45 text-sm leading-relaxed">
                 適合需要全場聚焦的舞台段落，常見於尾牙、春酒、企業晚會與公開活動。
@@ -156,7 +159,10 @@ export default function PricingPage() {
                 近距離魔術
               </h3>
               <p className="text-gold/70 text-lg mb-4 whitespace-nowrap">
-                NT$10,000 起
+                {formatPriceFrom(
+                  MAGIC_PLANS.find((plan) => plan.id === "close-up")?.priceFrom ??
+                    10000,
+                )}
               </p>
               <p className="text-white/45 text-sm leading-relaxed">
                 適合餐會、婚宴、品牌活動等需要近距離互動的場合，
